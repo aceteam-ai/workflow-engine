@@ -4,8 +4,10 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Generic, TypeVar
 
-from pydantic import ConfigDict, PlainSerializer, create_model
+from pydantic import ConfigDict, GetJsonSchemaHandler, PlainSerializer, create_model
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import core_schema
 
 from ...utils.asynchronous import gather
 from ...utils.iter import only
@@ -43,6 +45,50 @@ type DataMapping = Annotated[
 
 class Data(ImmutableBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        """Record concrete factory defaults so nested DataValue schemas can rebuild them."""
+        json_schema = handler(schema)
+        from ..node import Params  # avoid circular import
+
+        if issubclass(cls, Params):
+            # Parameter schemas are inspected without executing parameters.
+            return json_schema
+        properties = json_schema.get("properties")
+        if not isinstance(properties, dict):
+            return json_schema
+
+        required = list(json_schema.get("required", []))
+        properties = dict(properties)
+        changed = False
+        for name, field in cls.model_fields.items():
+            if (
+                name in required
+                or name not in properties
+                or field.default_factory is None
+                or "default" in properties[name]
+            ):
+                continue
+            if field.default_factory_takes_validated_data:
+                # The default depends on other fields and cannot be put on the wire.
+                required.append(name)
+                changed = True
+                continue
+            value_type = resolve_union_type_from_field(field)
+            default = value_type.model_validate(
+                field.get_default(call_default_factory=True)
+            )
+            properties[name] = {
+                **properties[name],
+                "default": default.model_dump(mode="json"),
+            }
+            changed = True
+        if not changed:
+            return json_schema
+        return {**json_schema, "properties": properties, "required": required}
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs) -> None:
