@@ -8,6 +8,8 @@ from pydantic.fields import FieldInfo
 from workflow_engine import (
     BooleanValue,
     Data,
+    DataValue,
+    Edge,
     Empty,
     ExecutionContext,
     FieldSchemaMappingValue,
@@ -16,13 +18,14 @@ from workflow_engine import (
     JSONValue,
     Node,
     NodeTypeInfo,
+    SequenceValue,
     Workflow,
     WorkflowEngine,
     WorkflowExecutionResultStatus,
 )
 from workflow_engine.contexts import InMemoryExecutionContext
 from workflow_engine.core.stakeholder import StakeholderLevel
-from workflow_engine.nodes import AddNode, DivideNode, SubtractNode
+from workflow_engine.nodes import AddNode, DivideNode, ForEachNode, SubtractNode
 
 factory_calls = 0
 
@@ -318,6 +321,61 @@ async def test_single_node_workflow_defaults_survive_serialization_roundtrip(
         result.errors.messages()
     )
     assert result.output == {"total": 4, "extra_was_null": True}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_default_factory_port_survives_nested_foreach(
+    engine: WorkflowEngine,
+    context: InMemoryExecutionContext,
+):
+    inner = await engine.validate(
+        await engine.build_single_node_workflow(_OptionalPortsNode)
+    )
+    input_element = DataValue[inner.input_type]
+    output_element = DataValue[inner.output_type]
+    outer = Workflow(
+        input_node=(
+            input_node := engine.create_input_node(
+                sequence=SequenceValue[input_element]
+            )
+        ),
+        output_node=(
+            output_node := engine.create_output_node(
+                results=SequenceValue[output_element]
+            )
+        ),
+        inner_nodes=[
+            for_each := engine.create_node(
+                ForEachNode, id="for_each", params={"workflow": inner}
+            )
+        ],
+        edges=[
+            Edge.from_nodes(
+                source=input_node,
+                target=for_each,
+                source_key="sequence",
+                target_key="sequence",
+            ),
+            Edge.from_nodes(
+                source=for_each,
+                target=output_node,
+                source_key="sequence",
+                target_key="results",
+            ),
+        ],
+    )
+    restored = Workflow.model_validate(outer.model_dump(mode="json"))
+
+    result = await engine.execute(
+        context=context, workflow=restored, input={"sequence": [{"keys": 4}]}
+    )
+    assert result.status is WorkflowExecutionResultStatus.SUCCESS, (
+        result.errors.messages()
+    )
+    assert result.output["results"].model_dump(mode="json") == [
+        {"total": 7, "extra_was_null": True}
+    ]
 
 
 @pytest.mark.unit
