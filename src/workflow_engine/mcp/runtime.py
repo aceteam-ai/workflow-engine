@@ -7,6 +7,8 @@ The MCP tools are thin wrappers over this module: it owns engine discovery
 
 from __future__ import annotations
 
+import getpass
+import os
 import tempfile
 import time
 from collections.abc import Iterable, Mapping
@@ -22,7 +24,12 @@ from workflow_engine.contexts.local import LocalContext
 from workflow_engine.core.config import WorkflowEngineConfig
 from workflow_engine.core.context import ValidationContext
 from workflow_engine.core.engine import WorkflowEngine
-from workflow_engine.core.error import ShouldYield, WorkflowErrors, WorkflowException
+from workflow_engine.core.error import (
+    ErrorClass,
+    ShouldYield,
+    WorkflowErrors,
+    WorkflowException,
+)
 from workflow_engine.core.execution import WorkflowExecutionResultStatus
 from workflow_engine.core.node import Node
 from workflow_engine.core.values import DataMapping, dump_data_mapping
@@ -30,7 +37,34 @@ from workflow_engine.core.values.data import Data
 from workflow_engine.core.workflow import Workflow
 from workflow_engine.utils.schema_render import compact_data_schema
 
-DEFAULT_RUN_DIR = Path(tempfile.gettempdir()) / "wengine-mcp"
+
+def _default_run_dir() -> Path:
+    """A per-user run directory, so users on a shared host do not collide."""
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = "user"
+    return Path(tempfile.gettempdir()) / f"wengine-mcp-{user}"
+
+
+DEFAULT_RUN_DIR = _default_run_dir()
+
+
+def _confine(root: str, path: str, *, what: str) -> str:
+    """Resolve `path` and refuse it unless it stays inside `root`.
+
+    MCP clients are models, so workflow file paths and node ids are untrusted.
+    Absolute paths, `..` segments and symlinks out of the run directory are
+    all rejected.
+    """
+    real_root = os.path.realpath(root)
+    real_path = os.path.realpath(path)
+    if os.path.commonpath([real_root, real_path]) != real_root:
+        raise WorkflowException.for_user(
+            f"{what} escapes the run directory",
+            error_class=ErrorClass.PERMISSION,
+        )
+    return real_path
 
 
 @dataclass
@@ -75,6 +109,38 @@ class RecordingContext(LocalContext):
     def __init__(self, *, base_dir: str) -> None:
         super().__init__(base_dir=base_dir)
         self._nodes: dict[str, _NodeRun] = {}
+
+    @override
+    def get_file_path(self, path: str) -> str:
+        return _confine(
+            self.files_dir,
+            super().get_file_path(path),
+            what=f"File path {path!r}",
+        )
+
+    @override
+    def get_node_input_path(self, node_id: str) -> str:
+        return _confine(
+            self.input_dir,
+            super().get_node_input_path(node_id),
+            what=f"Node id {node_id!r}",
+        )
+
+    @override
+    def get_node_output_path(self, node_id: str) -> str:
+        return _confine(
+            self.output_dir,
+            super().get_node_output_path(node_id),
+            what=f"Node id {node_id!r}",
+        )
+
+    @override
+    def node_error_path(self, node_id: str) -> str:
+        return _confine(
+            self.run_dir,
+            super().node_error_path(node_id),
+            what=f"Node id {node_id!r}",
+        )
 
     def _record(self, node: Node) -> _NodeRun:
         record = self._nodes.get(node.id)
@@ -257,7 +323,7 @@ class EngineRuntime:
 
         target = Path(run_dir) if run_dir is not None else DEFAULT_RUN_DIR
         target = target.expanduser().resolve()
-        target.mkdir(parents=True, exist_ok=True)
+        target.mkdir(mode=0o700, parents=True, exist_ok=True)
         engine = await WorkflowEngine.from_config(config)
         return cls(
             engine=engine,

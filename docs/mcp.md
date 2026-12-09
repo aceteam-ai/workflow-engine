@@ -61,7 +61,7 @@ startup.
 The server uses the nearest `engine.yaml` above its working directory. With
 none, it exposes the engine's **built-in nodes**, which is enough to run the
 shipped examples and any workflow made of built-ins. Run artifacts go under
-`<temp>/wengine-mcp` by default.
+`<temp>/wengine-mcp-<user>` by default.
 
 To choose a project explicitly, point the server at its `engine.yaml`:
 
@@ -127,7 +127,7 @@ Executes the workflow and returns:
     {"id": "a", "type": "ConstantInteger", "status": "ok", "attempts": 1, "duration_ms": 0.1, "output": {"value": 42}},
     {"id": "a+b", "type": "Add", "status": "ok", "attempts": 1, "duration_ms": 0.2, "output": {"sum": 2067}}
   ],
-  "run_dir": "/tmp/wengine-mcp/6f1c…",
+  "run_dir": "/tmp/wengine-mcp-alice/6f1c…",
   "duration_ms": 1.4
 }
 ```
@@ -168,9 +168,13 @@ Running a workflow executes the nodes mapped in the engine:
 - The built-in set is fixed and ships with the package.
 - An `engine.yaml` may map nodes from installed packages, which is arbitrary
   code execution by design — the same trust boundary as `pip install`.
-- `LocalContext` is not a sandbox. It writes run artifacts under the run
-  directory, but file nodes can also read or write absolute paths outside it.
-  Only run workflows and node packages you trust.
+- File paths and node ids are confined to the run directory. The server
+  rejects absolute paths, `..` segments and symlinks that point outside it,
+  so a workflow written by a model cannot read or write your other files
+  through the built-in file nodes. Nodes from an `engine.yaml` package can
+  still do anything their code does.
+- The default run directory is per user (`<temp>/wengine-mcp-<user>`), created
+  with mode 0700.
 
 The server itself is stdio-only; it opens no network listener.
 

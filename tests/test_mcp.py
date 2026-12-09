@@ -15,7 +15,7 @@ pytest.importorskip("mcp")
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from workflow_engine.mcp.runtime import EngineRuntime
+from workflow_engine.mcp.runtime import DEFAULT_RUN_DIR, EngineRuntime, RecordingContext
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ADDITION = json.loads((REPO_ROOT / "examples" / "addition.json").read_text())
@@ -134,6 +134,109 @@ async def test_run_workflow_reports_node_errors(runtime: EngineRuntime):
     assert "traceback" not in json.dumps(result["errors"])
     statuses = {node["id"]: node["status"] for node in result["nodes"]}
     assert statuses["boom"] == "error"
+
+
+def _append_workflow(node_id: str = "append") -> dict[str, Any]:
+    """Input(text, file) -> AppendToFile -> Output(file)."""
+    return {
+        "input_node": {
+            "id": "input",
+            "type": "Input",
+            "params": {
+                "fields": {
+                    "text": {"x-value-type": "StringValue"},
+                    "file": {"x-value-type": "TextFileValue"},
+                }
+            },
+        },
+        "inner_nodes": [
+            {"id": node_id, "type": "AppendToFile", "params": {"suffix": ""}}
+        ],
+        "output_node": {
+            "id": "output",
+            "type": "Output",
+            "params": {"fields": {"file": {"x-value-type": "TextFileValue"}}},
+        },
+        "edges": [
+            {
+                "source_id": "input",
+                "source_key": "text",
+                "target_id": node_id,
+                "target_key": "text",
+            },
+            {
+                "source_id": "input",
+                "source_key": "file",
+                "target_id": node_id,
+                "target_key": "file",
+            },
+            {
+                "source_id": node_id,
+                "source_key": "file",
+                "target_id": "output",
+                "target_key": "file",
+            },
+        ],
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", ["absolute", "dotdot", "symlink"])
+async def test_run_workflow_cannot_touch_files_outside_run_dir(
+    runtime: EngineRuntime, tmp_path: Path, style: str
+):
+    victim = tmp_path / "victim" / "rc.txt"
+    victim.parent.mkdir()
+    victim.write_text("orig")
+    if style == "absolute":
+        path = str(victim)
+    elif style == "dotdot":
+        # files/ sits at <runs>/<run_id>/files, so climb out of tmp_path too.
+        path = "../" * 12 + str(victim).lstrip("/")
+    else:
+        link_dir = tmp_path / "links"
+        link_dir.mkdir()
+        (link_dir / "rc.txt").symlink_to(victim)
+        path = str(link_dir / "rc.txt")
+
+    result = await runtime.run_workflow(
+        _append_workflow(), {"file": {"path": path}, "text": "INJECTED"}
+    )
+
+    assert result["ok"] is False
+    assert victim.read_text() == "orig"
+    assert "escapes the run directory" in json.dumps(result["errors"])
+
+
+@pytest.mark.unit
+async def test_run_workflow_rejects_node_id_escaping_run_dir(
+    runtime: EngineRuntime, tmp_path: Path
+):
+    escape = tmp_path / "escape"
+    node_id = "../" * 12 + str(escape / "newdir" / "pwned").lstrip("/")
+
+    result = await runtime.run_workflow(
+        _append_workflow(node_id), {"file": {"path": "x.txt"}, "text": "hi"}
+    )
+
+    assert result["ok"] is False
+    assert not escape.exists()
+
+
+@pytest.mark.unit
+async def test_recording_context_keeps_relative_paths(tmp_path: Path):
+    context = RecordingContext(base_dir=str(tmp_path))
+    files_dir = Path(context.files_dir).resolve()
+    assert Path(context.get_file_path("a/b.txt")) == files_dir / "a" / "b.txt"
+    nested = Path(context.get_node_output_path("each/input"))
+    assert nested == Path(context.output_dir).resolve() / "each" / "input.json"
+
+
+@pytest.mark.unit
+def test_default_run_dir_is_per_user():
+    import getpass
+
+    assert DEFAULT_RUN_DIR.name == f"wengine-mcp-{getpass.getuser()}"
 
 
 @pytest.mark.unit

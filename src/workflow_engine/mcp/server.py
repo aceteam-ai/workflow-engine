@@ -19,8 +19,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+try:
+    from mcp.server.mcpserver import MCPServer
+    from mcp.types import ToolAnnotations
+except ModuleNotFoundError as exc:  # pragma: no cover - depends on install
+    if exc.name != "mcp" and not (exc.name or "").startswith("mcp."):
+        raise
+    raise SystemExit(
+        "wengine-mcp needs the optional 'mcp' extra. Install it with:\n"
+        '  pip install "aceteam-workflow-engine[mcp]"'
+    ) from exc
 
 from workflow_engine import __version__
 from workflow_engine.mcp.runtime import EngineRuntime
