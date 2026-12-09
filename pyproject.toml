@@ -42,8 +42,12 @@ dependencies = [
     "tomli-w>=1.2.0",
 ]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2.0,<3"]
+
 [project.scripts]
 wengine = "workflow_engine.cli.main:main"
+wengine-mcp = "workflow_engine.mcp.server:main"
 
 [project.entry-points."aceteam_workflow_engine.nodes"]
 # Builtins. Per docs/plans/node-distribution.md, builtins aren't special:

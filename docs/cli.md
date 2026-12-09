@@ -1,5 +1,8 @@
 # Workflow Engine `wengine` CLI
 
+For MCP-speaking harnesses, the same engine is available as an optional stdio
+server — see [MCP server](mcp.md).
+
 ## The engine project (`engine.yaml`)
 
 `wengine` operates on a single engine project, defined by an `engine.yaml` file (its `nodes:` map is the set of available node types — see docs/node-distribution.md). Every command that builds an engine — everything under `schema`, `node`, the read/run subcommands of `workflow`, and `verify` — discovers that file by **walking up from the current directory to the nearest `engine.yaml`** (the standard package-manager search). There is no override flag and no machine-global config: you run `wengine` from inside (or below) the project directory, exactly like `git` or `uv`.

@@ -29,12 +29,13 @@ from workflow_engine.core.context import ValidationContext
 from workflow_engine.core.edge import Edge
 from workflow_engine.core.engine import WorkflowEngine
 from workflow_engine.core.execution import WorkflowExecutionResultStatus
-from workflow_engine.core.values.data import Data, DataMapping, DataValue
-from workflow_engine.core.values.mapping import StringMapValue
+from workflow_engine.core.values.data import DataMapping
 from workflow_engine.core.values.schema import validate_value_schema
-from workflow_engine.core.values.sequence import SequenceValue
-from workflow_engine.core.values.value import Value, get_origin_and_args
+from workflow_engine.core.values.value import Value
 from workflow_engine.core.workflow import Workflow
+from workflow_engine.utils.schema_render import (
+    compact_data_schema as _compact_data_schema,
+)
 from workflow_engine.utils.serialization import dumps_yaml
 
 
@@ -81,69 +82,6 @@ def _echo_data_mapping(output: DataMapping) -> None:
             else str(o),
         )
     )
-
-
-def _compact_value_schema(value_cls: type[Value]) -> dict[str, Any]:
-    """Render a Value subclass as a compact `x-value-type`-shaped schema.
-
-    Concrete types serialize as `{"x-value-type": "<Name>"}`. Generic
-    composites unfold into the standard JSON Schema shape (`type: array`,
-    `type: object` with `additionalProperties`, or full Data layout) with
-    `x-value-type` on the inner Value(s). A fully-open item type (the bare
-    `Value` class, as in `SequenceValue[Value]`/`StringMapValue[Value]`) has
-    no `x-value-type` to resolve, so it renders as `items: true` /
-    `additionalProperties: true`, matching `SequenceValueSchema` /
-    `StringMapValueSchema`.
-    """
-    origin, args = get_origin_and_args(value_cls)
-    if not args:
-        return {"x-value-type": origin.__name__}
-    if issubclass(origin, SequenceValue):
-        item_type = args[0]
-        items = True if item_type is Value else _compact_value_schema(item_type)
-        return {"type": "array", "items": items}
-    if issubclass(origin, StringMapValue):
-        item_type = args[0]
-        additional_properties = (
-            True if item_type is Value else _compact_value_schema(item_type)
-        )
-        return {
-            "type": "object",
-            "additionalProperties": additional_properties,
-        }
-    if issubclass(origin, DataValue):
-        inner = args[0]
-        if isinstance(inner, type) and issubclass(inner, Data):
-            return _compact_data_schema(inner)
-    # Unknown generic — fall back to the registered name.
-    return {"x-value-type": value_cls.__name__}
-
-
-def _compact_data_schema(data_cls: type[Data]) -> dict[str, Any]:
-    """Render a Data subclass as a compact object schema."""
-    properties: dict[str, Any] = {}
-    required: list[str] = []
-    for name, info in data_cls.model_fields.items():
-        ann = info.annotation
-        if isinstance(ann, type) and issubclass(ann, Value):
-            prop = _compact_value_schema(ann)
-        else:
-            prop = {"description": f"<unrepresentable annotation: {ann!r}>"}
-        if info.title:
-            prop["title"] = info.title
-        if info.description:
-            prop["description"] = info.description
-        properties[name] = prop
-        if info.is_required():
-            required.append(name)
-    out: dict[str, Any] = {
-        "type": "object",
-        "title": data_cls.__name__,
-        "properties": properties,
-    }
-    if required:
-        out["required"] = required
-    return out
 
 
 async def _build_engine() -> WorkflowEngine:
