@@ -30,6 +30,22 @@ The `wengine` skill is distributed through the [AceTeam marketplace](https://git
 /plugin install wengine@aceteam
 ```
 
+### MCP server (optional)
+
+`wengine-mcp` exposes the engine to MCP-speaking harnesses — Claude Code, Codex,
+OpenCode, Claude Desktop, Cursor, and any other stdio MCP client. The model can
+list node types, validate workflows, and run them with per-node status.
+
+```bash
+uv tool install "aceteam-workflow-engine[mcp]"
+claude mcp add wengine -- wengine-mcp   # or: codex mcp add wengine -- wengine-mcp
+```
+
+It uses the nearest `engine.yaml` (and its installed node packages), falling
+back to the built-in nodes when there is none. Pass `--engine-yaml` or set
+`WENGINE_ENGINE_YAML` to choose a project explicitly. See
+[MCP server](docs/mcp.md) for every client and the tool reference.
+
 ## Example
 
 ```python
@@ -155,6 +171,7 @@ uv run pytest  # Runs both unit and integration tests
 - [Migrations](docs/MIGRATIONS.md) - Node versioning and migration system
 - [Workflow Loading](docs/WORKFLOW_LOADING.md) - Safe workflow loading with migration
 - [CLI](docs/cli.md) - The `wengine` command-line reference
+- [MCP server](docs/mcp.md) - Use the engine from Claude Code, Codex, OpenCode, and other MCP clients
 - [Node Distribution](docs/node-distribution.md) - Installing nodes from packages, git, and paths via `engine.yaml`
 - [Examples](./examples)
 - [Changelog](CHANGELOG.md)

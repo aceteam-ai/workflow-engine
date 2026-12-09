@@ -6,6 +6,14 @@ This project uses [PEP 440](https://peps.python.org/pep-0440/) versioning with r
 
 ## [Unreleased]
 
+### Added
+
+- Optional MCP server (`wengine-mcp`) for MCP-speaking harnesses. `pip install "aceteam-workflow-engine[mcp]"` exposes `list_node_types`, `describe_node`, `validate_workflow` and `run_workflow` over stdio, with per-node status and outputs. Uses the nearest `engine.yaml` (or the built-in nodes when none is found) and accepts an explicit `--engine-yaml`/`WENGINE_ENGINE_YAML` (#312).
+
+### Fixed
+
+- `LocalContext` creates the parent directory for namespaced node artifacts, so workflows with `ForEach`, `Filter`, `IfElse` and other embedded sub-workflows no longer fail with `FileNotFoundError` when a nested node id contains a slash.
+
 ## [2.0.0rc22] - 2026-11-23
 
 ### Fixed

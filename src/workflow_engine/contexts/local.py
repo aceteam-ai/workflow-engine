@@ -62,6 +62,9 @@ class LocalContext(ExecutionContext):
         os.makedirs(self.output_dir, exist_ok=True)
 
     def _idempotent_write(self, path: str, data: str):
+        # Namespaced (nested) node ids contain slashes, e.g. "each/input".
+        # Their artifact lives under a subdirectory that does not exist yet.
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         if os.path.exists(path):
             with open(path, "r") as f:
                 assert f.read() == data

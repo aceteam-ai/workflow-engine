@@ -17,8 +17,8 @@ Thank you for your interest in contributing! This guide covers everything you ne
 git clone https://github.com/aceteam-ai/workflow-engine.git
 cd workflow-engine
 
-# Install all dependencies (including dev)
-uv sync
+# Install all dependencies (including dev and optional features)
+uv sync --all-extras
 
 # Verify your setup
 uv run pytest

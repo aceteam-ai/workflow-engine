@@ -92,16 +92,16 @@ class TestCompactValueSchema:
         ``additionalProperties: true`` rather than the unresolvable
         ``{"x-value-type": "Value"}`` it used to emit.
         """
-        from workflow_engine.cli.main import _compact_value_schema
         from workflow_engine.core.values.mapping import StringMapValue
         from workflow_engine.core.values.sequence import SequenceValue
         from workflow_engine.core.values.value import Value
+        from workflow_engine.utils.schema_render import compact_value_schema
 
-        assert _compact_value_schema(SequenceValue[Value]) == {
+        assert compact_value_schema(SequenceValue[Value]) == {
             "type": "array",
             "items": True,
         }
-        assert _compact_value_schema(StringMapValue[Value]) == {
+        assert compact_value_schema(StringMapValue[Value]) == {
             "type": "object",
             "additionalProperties": True,
         }
