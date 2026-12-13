@@ -8,6 +8,7 @@ This project uses [PEP 440](https://peps.python.org/pep-0440/) versioning with r
 
 ### Added
 
+- `ParseJSON` and `JSONGet` nodes. `ParseJSON` turns a JSON string into a `JSONValue`, keeping decimal numbers exact instead of rounding them through a float, and rejecting the non-JSON `NaN`/`Infinity` literals; `JSONGet` reads one key from a JSON object. This lets a workflow consume a structured LLM or API reply (`ParseJSON -> JSONGet`) instead of falling back to `Shell`, and closes the vocabulary gap found by the pilot benchmark's structured-extraction task.
 - Optional MCP server (`wengine-mcp`) for MCP-speaking harnesses. `pip install "aceteam-workflow-engine[mcp]"` exposes `list_node_types`, `describe_node`, `validate_workflow` and `run_workflow` over stdio, with per-node status and outputs. Uses the nearest `engine.yaml` (or the built-in nodes when none is found) and accepts an explicit `--engine-yaml`/`WENGINE_ENGINE_YAML` (#312).
 
 ### Fixed

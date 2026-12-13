@@ -199,6 +199,30 @@ Splits a string-keyed mapping into individual fields or collects them back.
 
 Splits a `DataValue` into its component fields or wraps fields into a `DataValue`.
 
+### ParseJSON / JSONGet
+
+Parses a JSON string into a `JSONValue`, then reads one key from a JSON object.
+Use `JSONGet` once per field; chain another `JSONGet` for nested objects.
+
+| Field              | Type          |
+| ------------------ | ------------- |
+| **Input** `text`   | `StringValue` |
+| **Output** `value` | `JSONValue`   |
+
+`JSONGet`:
+
+| Field               | Type          |
+| ------------------- | ------------- |
+| **Input** `value`   | `JSONValue`   |
+| **Parameter** `key` | `StringValue` |
+| **Output** `value`  | `JSONValue`   |
+
+Numbers are kept as `Decimal`, so a decimal value retains every digit instead
+of being rounded through a float. `ParseJSON` rejects `NaN`, `Infinity` and
+`-Infinity`, which are not valid JSON. A `JSONValue` output can connect to a
+`StringValue`, `IntegerValue`, `FloatValue`, `BooleanValue` or `NullValue`
+input when the value has that shape.
+
 ## Text
 
 ### AppendToFile
