@@ -3,9 +3,11 @@
 Utility nodes to construct and deconstruct data objects.
 """
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from functools import cached_property
-from typing import ClassVar, Generic, Self, Type, TypeVar
+from typing import ClassVar, Generic, NoReturn, Self, Type, TypeVar
 
 from overrides import override
 from pydantic import Field
@@ -15,9 +17,12 @@ from ..core import (
     Data,
     DataValue,
     Empty,
+    ErrorClass,
     ExecutionContext,
     IntegerValue,
+    JSONValue,
     Node,
+    NodeException,
     NodeTypeInfo,
     Params,
     SequenceValue,
@@ -500,6 +505,170 @@ class LengthNode(Node[SequenceData, LengthOutput, LengthParams]):
         return output_type(length=IntegerValue(len(input.sequence)))
 
 
+################################################################################
+# JSON
+
+
+def _reject_json_constant(token: str) -> NoReturn:
+    # Python's json module accepts NaN, Infinity and -Infinity by default.
+    # None of them are valid JSON, so reject them instead of letting the
+    # resulting float fail deep inside JSONValue's union validator.
+    raise ValueError(f"{token} is not valid JSON")
+
+
+def _json_type_name(value: object) -> str:
+    """Describe a parsed JSON value with JSON's own type names."""
+    if isinstance(value, Mapping):
+        return "object"
+    if isinstance(value, (list, tuple)):
+        return "array"
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, Decimal)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    return type(value).__name__
+
+
+class ParseJSONInput(Data):
+    text: StringValue = Field(
+        title="Text",
+        description="A string containing a JSON document.",
+    )
+
+
+class ParseJSONOutput(Data):
+    value: JSONValue = Field(
+        title="Value",
+        description="The parsed JSON value.",
+    )
+
+
+class ParseJSONNode(Node[ParseJSONInput, ParseJSONOutput, Empty]):
+    """Parse a JSON string into a JSON value."""
+
+    TYPE_INFO: ClassVar[NodeTypeInfo] = NodeTypeInfo.from_parameter_type(
+        display_name="Parse JSON",
+        description="Parses a JSON string into a JSON value.",
+        version="0.1.0",
+        parameter_type=Empty,
+    )
+
+    @classmethod
+    @override
+    def static_input_type(cls) -> Type[ParseJSONInput]:
+        return ParseJSONInput
+
+    @classmethod
+    @override
+    def static_output_type(cls) -> Type[ParseJSONOutput]:
+        return ParseJSONOutput
+
+    @override
+    async def run(
+        self,
+        *,
+        context: ExecutionContext,
+        input_type: Type[ParseJSONInput],
+        output_type: Type[ParseJSONOutput],
+        input: ParseJSONInput,
+    ) -> ParseJSONOutput:
+        try:
+            # parse_float=Decimal keeps every decimal digit the document
+            # contains; the default float parser rounds it before JSONValue
+            # (which stores numbers as Decimal) ever sees it. It also keeps
+            # values like 1e400 finite instead of overflowing to inf.
+            parsed = json.loads(
+                input.text.root,
+                parse_float=Decimal,
+                parse_constant=_reject_json_constant,
+            )
+        except json.JSONDecodeError as e:
+            raise NodeException.for_user(
+                f"Invalid JSON: {e.msg} (line {e.lineno}, column {e.colno})",
+                node=self,
+                error_class=ErrorClass.VALIDATION,
+            ) from e
+        except ValueError as e:
+            raise NodeException.for_user(
+                f"Invalid JSON: {e}",
+                node=self,
+                error_class=ErrorClass.VALIDATION,
+            ) from e
+        return output_type(value=JSONValue(parsed))
+
+
+class JSONGetParams(Params):
+    key: StringValue = Field(
+        title="Key",
+        description="The key to read from a JSON object.",
+    )
+
+
+class JSONGetInput(Data):
+    value: JSONValue = Field(
+        title="Value",
+        description="The JSON value to read from.",
+    )
+
+
+class JSONGetOutput(Data):
+    value: JSONValue = Field(
+        title="Value",
+        description="The value at the requested key.",
+    )
+
+
+class JSONGetNode(Node[JSONGetInput, JSONGetOutput, JSONGetParams]):
+    """Read one key from a JSON object."""
+
+    TYPE_INFO: ClassVar[NodeTypeInfo] = NodeTypeInfo.from_parameter_type(
+        display_name="JSON Get",
+        description="Reads one key from a JSON object.",
+        version="0.1.0",
+        parameter_type=JSONGetParams,
+    )
+
+    @classmethod
+    @override
+    def static_input_type(cls) -> Type[JSONGetInput]:
+        return JSONGetInput
+
+    @classmethod
+    @override
+    def static_output_type(cls) -> Type[JSONGetOutput]:
+        return JSONGetOutput
+
+    @override
+    async def run(
+        self,
+        *,
+        context: ExecutionContext,
+        input_type: Type[JSONGetInput],
+        output_type: Type[JSONGetOutput],
+        input: JSONGetInput,
+    ) -> JSONGetOutput:
+        key = self.params.key.root
+        root = input.value.root
+        if not isinstance(root, Mapping):
+            raise NodeException.for_user(
+                f"Cannot read key {key!r} from a JSON {_json_type_name(root)}; "
+                "expected a JSON object.",
+                node=self,
+                error_class=ErrorClass.VALIDATION,
+            )
+        if key not in root:
+            raise NodeException.for_user(
+                f"JSON object has no key {key!r}; available keys: {sorted(root)}",
+                node=self,
+                error_class=ErrorClass.VALIDATION,
+            )
+        return output_type(value=JSONValue(root[key]))
+
+
 __all__ = [
     "ExpandDataNode",
     "ExpandMappingNode",
@@ -507,6 +676,8 @@ __all__ = [
     "GatherDataNode",
     "GatherMappingNode",
     "GatherSequenceNode",
+    "JSONGetNode",
     "LengthNode",
+    "ParseJSONNode",
     "single_field_or_wrapped",
 ]

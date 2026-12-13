@@ -47,7 +47,9 @@ from .data import (
     GatherDataNode,
     GatherMappingNode,
     GatherSequenceNode,
+    JSONGetNode,
     LengthNode,
+    ParseJSONNode,
 )
 from .datetime import (
     NowNode,
@@ -127,6 +129,7 @@ __all__ = [
     "IfElseNode",
     "IfNode",
     "IsOkNode",
+    "JSONGetNode",
     "LengthNode",
     "LessThanEqualNode",
     "LessThanNode",
@@ -142,6 +145,7 @@ __all__ = [
     "NowNode",
     "OkNode",
     "OrNode",
+    "ParseJSONNode",
     "PartitionNode",
     "PercentileNode",
     "PowerNode",
