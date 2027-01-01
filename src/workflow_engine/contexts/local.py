@@ -176,10 +176,18 @@ class LocalContext(ExecutionContext):
         input: DataMapping,
         exception: WorkflowException,
     ) -> WorkflowException | DataMapping:
-        self._idempotent_write(
-            path=self.node_error_path(node.id),
-            data=exception.dump().model_dump_json(),
-        )
+        # A retry can fail more than once. Keep the latest error artifact without
+        # changing the write-once behavior of inputs and successful outputs.
+        path = self.node_error_path(node.id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temporary_path = f"{path}.{uuid.uuid4().hex}.tmp"
+        try:
+            with open(temporary_path, "x") as f:
+                f.write(exception.dump().model_dump_json())
+            os.replace(temporary_path, path)
+        finally:
+            if os.path.exists(temporary_path):
+                os.unlink(temporary_path)
         return exception
 
     @override

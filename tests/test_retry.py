@@ -22,7 +22,7 @@ from workflow_engine import (
     WorkflowEngine,
     WorkflowExecutionResultStatus,
 )
-from workflow_engine.contexts import InMemoryExecutionContext
+from workflow_engine.contexts import InMemoryExecutionContext, LocalContext
 from workflow_engine.execution.retry import NodeRetryState, RetryTracker
 from workflow_engine.execution.topological import TopologicalExecutionAlgorithm
 from workflow_engine.nodes import ConstantStringNode
@@ -348,8 +348,11 @@ class TestShouldRetryErrorClass:
 
 
 class TestRetryIntegration:
+    @pytest.mark.parametrize("persistent", [False, True])
     @pytest.mark.asyncio
-    async def test_retry_succeeds_within_limit(self, engine: WorkflowEngine):
+    async def test_retry_succeeds_within_limit(
+        self, engine: WorkflowEngine, tmp_path, persistent: bool
+    ):
         """Test that a node succeeds after retrying within the limit."""
         workflow = Workflow(
             input_node=engine.create_input_node(),
@@ -378,7 +381,11 @@ class TestRetryIntegration:
             ],
         )
 
-        context = InMemoryExecutionContext()
+        context = (
+            LocalContext(base_dir=str(tmp_path))
+            if persistent
+            else InMemoryExecutionContext()
+        )
         result = await engine.execute(
             context=context,
             workflow=workflow,
@@ -388,6 +395,9 @@ class TestRetryIntegration:
         assert result.status is WorkflowExecutionResultStatus.SUCCESS
         assert result.output == {"result": StringValue("Success: input")}
         assert RetryableNode._attempt_counts["retryable"] == 3
+        if isinstance(context, LocalContext):
+            with open(context.node_error_path("retryable")) as error_file:
+                assert "attempt 2" in error_file.read()
 
     @pytest.mark.asyncio
     async def test_retry_fails_at_limit(self, engine: WorkflowEngine):
